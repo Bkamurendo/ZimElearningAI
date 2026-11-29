@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { sendSMS } from '@/lib/sms'
+import { hasPaidAccess } from '@/lib/ai-quota'
 import { KnowledgeEngine } from '@/lib/ai/knowledge-engine'
 
 const client = new Anthropic()
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
     // 1. Identify student by phone number
     const { data: profile } = await supabase
       .from('profiles')
-      .select('id, full_name, role, plan')
+      .select('id, full_name, role, plan, trial_ends_at')
       .eq('phone', from)
       .single()
 
@@ -122,8 +123,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Quota check for free plan students
-    if (profile.plan === 'free') {
+    // Quota check for students without paid access (no paid plan, no active trial)
+    if (!hasPaidAccess(profile)) {
       const { data: quota } = await supabase
         .from('profiles')
         .select('ai_requests_today, ai_quota_reset_at')
