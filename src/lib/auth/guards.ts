@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { enforceMfa } from '@/lib/auth/mfa'
 
 /** True when the request carries `Authorization: Bearer <CRON_SECRET>`. Fails closed if the secret is unset. */
 export function hasCronSecret(req: NextRequest | Request): boolean {
@@ -69,5 +70,6 @@ export async function requireRole(allowed: string[]) {
   if (!allowed.includes(role)) {
     redirect(ROLE_HOME[role] ?? '/onboarding')
   }
+  await enforceMfa(supabase, user.id)
   return { supabase, user, profile, role }
 }

@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
+import { redirect } from 'next/navigation'
+import { enforceMfa } from '@/lib/auth/mfa'
 import StudentSidebar from './StudentSidebar'
 import { MobileBottomNav } from '@/components/MobileBottomNav'
 import TrialStatusBanner from '@/components/TrialStatusBanner'
@@ -9,6 +11,8 @@ export default async function StudentLayout({ children }: { children: React.Reac
   // Safely check for user without crashing on null data
   const { data, error: _authError } = await supabase.auth.getUser()
   const user = data?.user
+  if (!user) redirect('/login')
+  await enforceMfa(supabase, user.id)
 
   let userName = 'Student'
   let streak = 0

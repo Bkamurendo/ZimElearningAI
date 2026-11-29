@@ -13,6 +13,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { verifyOtpHash } from '@/lib/otp'
+import { checkRateLimit } from '@/lib/rate-limit'
+import { createMfaCookieValue, mfaCookieOptions, MFA_COOKIE } from '@/lib/auth/mfa'
 
 export async function POST(req: NextRequest) {
   try {
@@ -26,6 +28,12 @@ export async function POST(req: NextRequest) {
     const supabase = createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Unauthorised' }, { status: 401 })
+
+    // Brute-force protection: 5 attempts per 10 minutes per user
+    const rl = checkRateLimit(`mfa-verify:${user.id}`, { limit: 5, windowSecs: 600 })
+    if (!rl.success) {
+      return NextResponse.json({ error: `Too many attempts. Try again in ${Math.ceil(rl.retryAfterSecs / 60)} minutes.` }, { status: 429 })
+    }
 
     // Use service role to bypass RLS on otp_codes
     const serviceClient = createServiceClient(
@@ -75,11 +83,14 @@ export async function POST(req: NextRequest) {
       .eq('id', user.id)
       .single()
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       success: true,
       role: profile?.role ?? 'student',
       onboarding_completed: profile?.onboarding_completed ?? false,
     })
+    // Proof of the second factor, checked by every dashboard layout
+    res.cookies.set(MFA_COOKIE, createMfaCookieValue(user.id), mfaCookieOptions)
+    return res
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Verification failed'
     console.error('[mfa/verify-custom]', msg)
