@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
     // Find latest valid (unused, unexpired) code for this user + method
     const { data: otpRows, error: fetchErr } = await serviceClient
       .from('otp_codes')
-      .select('id, code_hash, expires_at, used')
+      .select('*')
       .eq('user_id', user.id)
       .eq('method', method)
       .eq('used', false)
@@ -64,6 +64,18 @@ export async function POST(req: NextRequest) {
 
     // Verify hash
     if (!verifyOtpHash(code, otp.code_hash)) {
+      // Count wrong guesses in the DB (shared by all server instances); burn the
+      // code after 5. Works without the `attempts` column too (in-memory limit above).
+      const attempts = (typeof otp.attempts === 'number' ? otp.attempts : 0) + 1
+      await serviceClient.from('otp_codes')
+        .update(attempts >= 5 ? { attempts, used: true } : { attempts })
+        .eq('id', otp.id)
+      if (attempts >= 5) {
+        return NextResponse.json(
+          { error: 'Too many incorrect attempts — please request a new code.' },
+          { status: 429 },
+        )
+      }
       return NextResponse.json(
         { error: 'Incorrect code — please try again' },
         { status: 400 },

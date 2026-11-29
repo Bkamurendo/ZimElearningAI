@@ -196,12 +196,20 @@ async function sendReminder(
   const stageSummary = summary.stages[stage]
 
   // Check if already sent
-  const { data: existing } = await supabase
+  const { data: existing, error: logErr } = await supabase
     .from('trial_reminder_log')
     .select('id')
     .eq('user_id', user.id)
     .eq('stage', stage)
-    .single()
+    .maybeSingle()
+
+  // If the log can't be read we can't tell whether we already messaged this
+  // user — skip rather than risk sending the same SMS every day.
+  if (logErr) {
+    console.error('[CRON] trial_reminder_log unreadable, skipping send:', logErr.message)
+    stageSummary.skipped++
+    return
+  }
 
   if (existing) {
     stageSummary.skipped++

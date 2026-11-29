@@ -40,6 +40,7 @@ export interface PaynowPollResult {
   paid: boolean
   status: string   // e.g. 'Paid', 'Pending', 'Cancelled', 'Failed'
   amount?: number
+  reference?: string
 }
 
 // ── Build client ──────────────────────────────────────────────────────────────
@@ -115,20 +116,40 @@ export async function createPaynowPayment(opts: CreatePaymentOptions): Promise<P
 // ── Poll payment status ───────────────────────────────────────────────────────
 
 export async function pollPaynowStatus(pollUrl: string): Promise<PaynowPollResult> {
-  const pn = buildClient()
-
+  // The SDK's pollTransaction() returns an InitResponse, which has no `paid`
+  // flag and no amount — so a paid transaction always looked unpaid. Fetch the
+  // poll URL ourselves and read the signed fields directly.
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const status: any = await pn.pollTransaction(pollUrl)
-
+    const res = await fetch(pollUrl, { method: 'POST' })
+    const fields = parseSignedPaynowMessage(await res.text())
+    if (!fields) return { paid: false, status: 'Error' }
+    const status = fields.status ?? 'Unknown'
     return {
-      paid: typeof status.paid === 'function' ? status.paid() : status.paid === true,
-      status: status.status ?? 'Unknown',
-      amount: status.amount,
+      paid: PAYNOW_PAID_STATUSES.includes(status.toLowerCase()),
+      status,
+      amount: fields.amount !== undefined ? parseFloat(fields.amount) : undefined,
+      reference: fields.reference,
     }
   } catch {
     return { paid: false, status: 'Error' }
   }
+}
+
+/** Paynow statuses that mean the customer's money was received. */
+export const PAYNOW_PAID_STATUSES = ['paid', 'awaiting delivery', 'delivered']
+
+/**
+ * Parse a URL-encoded message from Paynow and verify its SHA-512 hash against
+ * the integration key. Returns null if the hash is missing or wrong.
+ */
+function parseSignedPaynowMessage(raw: string): Record<string, string> | null {
+  if (!raw) return null
+  const pn = buildClient()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const fields = (pn as any).parseQuery(raw) as Record<string, string>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  if (!(pn as any).verifyHash(fields)) return null
+  return fields
 }
 
 // ── Parse Paynow server callback (URL-encoded POST body) ──────────────────────
@@ -138,22 +159,18 @@ export function parsePaynowCallback(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _integrationKey: string
 ): { valid: boolean; reference?: string; status?: string; paynowReference?: string; amount?: number } {
+  // Previously this called parseStatusUpdate() and then verifyHash() on its
+  // result — a StatusResponse object with no `hash` field — so every genuine
+  // callback was rejected as invalid.
   try {
-    const pn = buildClient()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const parsed: any = pn.parseStatusUpdate(body)
-
-    // Verify hash
-    if (!pn.verifyHash(parsed)) {
-      return { valid: false }
-    }
-
+    const fields = parseSignedPaynowMessage(body)
+    if (!fields) return { valid: false }
     return {
       valid: true,
-      reference: parsed.reference,
-      status: parsed.status,
-      paynowReference: parsed.paynowreference,
-      amount: parseFloat(parsed.amount ?? '0'),
+      reference: fields.reference,
+      status: fields.status,
+      paynowReference: fields.paynowreference,
+      amount: fields.amount !== undefined ? parseFloat(fields.amount) : undefined,
     }
   } catch {
     return { valid: false }

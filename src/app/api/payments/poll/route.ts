@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { pollPaynowStatus } from '@/lib/paynow'
 import { createServiceClient } from '@/lib/supabase/service'
-import { amountCovers, fulfillPayment, type PaymentRow } from '@/lib/payments/fulfill'
+import { amountCovers, extractPaymentId, fulfillPayment, type PaymentRow } from '@/lib/payments/fulfill'
 
 export async function GET(req: NextRequest) {
   const supabase = createClient()
@@ -63,7 +63,9 @@ export async function GET(req: NextRequest) {
     const db = createServiceClient()
 
     if (live.paid) {
-      if (!amountCovers(live.amount, payment.amount_usd)) {
+      // The poll URL is specific to this transaction; still cross-check what Paynow reports
+      const refMismatch = live.reference && extractPaymentId(live.reference) !== payment.id
+      if (refMismatch || (live.amount !== undefined && !amountCovers(live.amount, payment.amount_usd))) {
         console.error(`[payments/poll] amount mismatch for ${payment.id}: got ${live.amount}, expected ${payment.amount_usd}`)
         return NextResponse.json({ status: 'pending' })
       }

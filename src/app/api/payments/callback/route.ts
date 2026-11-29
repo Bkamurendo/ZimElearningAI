@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { parsePaynowCallback } from '@/lib/paynow'
+import { parsePaynowCallback, PAYNOW_PAID_STATUSES } from '@/lib/paynow'
 import { createServiceClient } from '@/lib/supabase/service'
 import { amountCovers, extractPaymentId, fulfillPayment, PAYMENT_COLUMNS, type PaymentRow } from '@/lib/payments/fulfill'
 
@@ -39,10 +39,11 @@ export async function POST(req: NextRequest) {
 
   const normalized = (status ?? '').toLowerCase()
 
-  if (normalized === 'paid') {
+  if (PAYNOW_PAID_STATUSES.includes(normalized)) {
     if (!amountCovers(amount, payment.amount_usd)) {
       console.error(`[paynow/callback] amount mismatch for ${payment.id}: got ${amount}, expected ${payment.amount_usd}`)
-      await db.from('payments').update({ status: 'failed', paynow_reference: paynowReference }).eq('id', payment.id).neq('status', 'paid')
+      // Leave it pending for a human to review rather than silently failing it
+      await notifyAdmin(`Paynow amount mismatch on payment ${payment.id}: received ${amount}, expected ${payment.amount_usd}. Left as pending.`)
       return OK()
     }
     const result = await fulfillPayment(db, payment, { gatewayReference: paynowReference })
@@ -62,3 +63,12 @@ export async function POST(req: NextRequest) {
   return OK()
 }
 
+
+async function notifyAdmin(message: string): Promise<void> {
+  const to = process.env.ADMIN_ALERT_EMAIL
+  if (!to) return
+  try {
+    const { sendEmail } = await import('@/lib/email')
+    await sendEmail(to, '⚠️ ZimLearn payment needs review', `<p>${message.replace(/</g, '&lt;')}</p>`)
+  } catch { /* best effort */ }
+}

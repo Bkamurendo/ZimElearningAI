@@ -44,8 +44,9 @@ export async function POST(req: NextRequest) {
     const currentPlan = profile?.plan ?? 'free'
     const targetTier = plan.tier
     const tierRank: Record<string, number> = { free: 0, starter: 1, pro: 2, elite: 3, ultimate: 4 }
-    if (currentPlan !== 'free' && (tierRank[currentPlan] ?? 0) >= (tierRank[targetTier] ?? 0)) {
-      return NextResponse.json({ error: `You are already on the ${currentPlan} plan or higher` }, { status: 400 })
+    // Same tier = renewal (extends the expiry); only block buying a lower tier
+      if (currentPlan !== 'free' && (tierRank[currentPlan] ?? 0) > (tierRank[targetTier] ?? 0)) {
+      return NextResponse.json({ error: `You are already on the higher ${currentPlan} plan` }, { status: 400 })
     }
 
     // Validate coupon if provided

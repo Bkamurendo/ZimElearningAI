@@ -16,7 +16,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { sendEmail } from '@/lib/email'
 import { pollPaynowStatus } from '@/lib/paynow'
-import { amountCovers, fulfillPayment, PAYMENT_COLUMNS, type PaymentRow } from '@/lib/payments/fulfill'
+import { amountCovers, extractPaymentId, fulfillPayment, PAYMENT_COLUMNS, type PaymentRow } from '@/lib/payments/fulfill'
 
 const ADMIN_EMAIL = process.env.ADMIN_ALERT_EMAIL ?? process.env.RESEND_FROM_EMAIL?.replace(/.*</, '').replace(/>/, '') ?? 'admin@zim-elearningai.co.zw'
 const CRON_SECRET = process.env.CRON_SECRET ?? ''
@@ -55,11 +55,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         .eq('status', 'pending')
         .not('poll_url', 'is', null)
         .gte('created_at', d14Ago)
-        .limit(50)
+        .limit(15) // sequential Paynow calls — keep well inside the function time limit
       for (const p of (pending ?? []) as (PaymentRow & { poll_url: string })[]) {
         reconciled.checked++
         const live = await pollPaynowStatus(p.poll_url)
-        if (live.paid && amountCovers(live.amount, p.amount_usd)) {
+        const matches = (!live.reference || extractPaymentId(live.reference) === p.id) &&
+          (live.amount === undefined || amountCovers(live.amount, p.amount_usd))
+        if (live.paid && matches) {
           const r = await fulfillPayment(supabase, p)
           if (r.ok && !r.alreadyPaid) reconciled.fulfilled++
         } else if (['cancelled', 'failed'].includes(live.status.toLowerCase())) {

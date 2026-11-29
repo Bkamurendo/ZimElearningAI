@@ -26,8 +26,11 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS ai_quota_reset_at     times
 CREATE OR REPLACE FUNCTION public.prevent_billing_self_edit()
 RETURNS TRIGGER AS $$
 DECLARE
-  jwt_role text := coalesce(current_setting('request.jwt.claim.role', true),
-                            (current_setting('request.jwt.claims', true)::jsonb ->> 'role'));
+  -- Same logic as Supabase's auth.role(); nullif guards against '' on pooled connections
+  jwt_role text := coalesce(
+    nullif(current_setting('request.jwt.claim.role', true), ''),
+    (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role')
+  );
 BEGIN
   -- Server-side code (service role) and direct SQL (no JWT) are trusted.
   IF jwt_role IS NULL OR jwt_role = 'service_role' THEN
@@ -60,3 +63,7 @@ CREATE TRIGGER prevent_billing_self_edit
   FOR EACH ROW EXECUTE FUNCTION public.prevent_billing_self_edit();
 
 DROP POLICY IF EXISTS "payments_service_update" ON public.payments;
+
+-- 3. Count wrong MFA code guesses so the limit holds across server instances
+--    (used by /api/auth/mfa/verify-custom).
+ALTER TABLE IF EXISTS public.otp_codes ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0;

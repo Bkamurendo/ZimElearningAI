@@ -1,7 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { sendTrialEndingSMS, sendTrialExpiredSMS } from '@/lib/sms'
 import { sendEmail } from '@/lib/email'
 import { FREE_DAILY_LIMIT } from '@/lib/ai-quota'
 
@@ -10,9 +9,10 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /**
  * GET /api/cron/trial-automation
  *
- * Runs once a day from Vercel Cron (see vercel.json). Sends the 3-day and
+ * Runs once a day from Vercel Cron (see vercel.json). Emails the 3-day and
  * 1-day "trial ending" reminders, and a single "trial expired" notice to
- * students whose trial ended in the last 24 hours.
+ * students whose trial ended in the last 24 hours. The matching SMS are sent
+ * by /api/cron/sms-reminders, which dedupes them.
  *
  * Protected by CRON_SECRET — Vercel sends `Authorization: Bearer <CRON_SECRET>`.
  */
@@ -51,6 +51,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       threeDayReminders: 0,
       oneDayReminders: 0,
       expiredNotifications: 0,
+      emailsSent: 0,
       errors: [] as string[]
     }
 
@@ -62,11 +63,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
         // 3-day reminder
         if (daysLeft === 3 && user.plan === 'free') {
-          // SMS
-          if (user.phone) {
-            await sendTrialEndingSMS(user.phone, name, 3)
-            results.threeDayReminders++
-          }
+          // SMS for these stages is sent by /api/cron/sms-reminders (deduped via trial_reminder_log)
           
           // Email
           if (user.email) {
@@ -83,16 +80,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
               </div>
             `
             await sendEmail(user.email, subject, html)
+            results.emailsSent++
           }
         }
 
         // 1-day reminder
         if (daysLeft === 1 && user.plan === 'free') {
-          // SMS
-          if (user.phone) {
-            await sendTrialEndingSMS(user.phone, name, 1)
-            results.oneDayReminders++
-          }
+          // SMS for these stages is sent by /api/cron/sms-reminders (deduped via trial_reminder_log)
           
           // Email
           if (user.email) {
@@ -109,16 +103,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
               </div>
             `
             await sendEmail(user.email, subject, html)
+            results.emailsSent++
           }
         }
 
         // Expired notification — only once, on the first run after the trial ends
         if (msLeft <= 0 && msLeft > -DAY_MS && user.plan === 'free') {
-          // SMS
-          if (user.phone) {
-            await sendTrialExpiredSMS(user.phone, name)
-            results.expiredNotifications++
-          }
+          // SMS for these stages is sent by /api/cron/sms-reminders (deduped via trial_reminder_log)
           
           // Email
           if (user.email) {
@@ -135,6 +126,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
               </div>
             `
             await sendEmail(user.email, subject, html)
+            results.emailsSent++
           }
         }
 
