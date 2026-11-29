@@ -801,7 +801,7 @@ export default function StudyPanel({
       {/* Content */}
       <div className="flex-1 overflow-y-auto">
         {/* Free users get Snap Notes; lock advanced tabs with inline nudge */}
-        {(!isPaid && activeTab !== 'snap_notes') ? (
+        {(!isPremium && !isOwner && activeTab !== 'snap_notes') ? (
           <div className="flex flex-col items-center justify-center h-full py-12 px-6 text-center">
             <div className="w-12 h-12 bg-indigo-50 rounded-xl flex items-center justify-center mb-3">
               <Lock size={20} className="text-indigo-400" />

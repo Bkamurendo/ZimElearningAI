@@ -7,6 +7,7 @@ import { markAllNotificationsRead } from '@/app/actions/notifications'
 import { SmsSummaryButton } from './sms-button'
 import { Zap, BarChart3, ShieldAlert, Users, Star, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { Badge } from '@/components/ui/Badge'
 import { isRedirectError } from 'next/dist/client/components/redirect'
 
 export default async function ParentDashboard() {

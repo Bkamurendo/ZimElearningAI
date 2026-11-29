@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { enforceAIRateLimit } from '@/lib/ai-quota'
 import { createClient } from '@/lib/supabase/server'
 import Anthropic from '@anthropic-ai/sdk'
 
@@ -8,6 +9,8 @@ export async function GET(req: NextRequest) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const rateDenied = await enforceAIRateLimit(user.id, 'ai-teacher/intro', 20)
+  if (rateDenied) return rateDenied
 
   const { data: student } = await supabase
     .from('student_profiles')

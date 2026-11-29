@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { hasPaidAccess } from '@/lib/ai-quota'
 import PastPaperClient from './PastPaperClient'
 
 export default async function PastPaperPage({
@@ -21,8 +22,8 @@ export default async function PastPaperPage({
   if (!subject) redirect('/student/dashboard')
   const subjectData = subject as { id: string; name: string; code: string; zimsec_level: string }
 
-  const { data: planProfile } = await supabase.from('profiles').select('plan').eq('id', user.id).single()
-  const isPaid = ['starter', 'pro', 'elite'].includes(planProfile?.plan ?? 'free')
+  const { data: planProfile } = await supabase.from('profiles').select('plan, trial_ends_at').eq('id', user.id).single()
+  const isPaid = hasPaidAccess(planProfile)
 
   const { data: studentProfile } = await supabase
     .from('student_profiles')

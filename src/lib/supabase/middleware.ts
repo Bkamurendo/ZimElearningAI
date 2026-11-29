@@ -5,16 +5,17 @@ export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl
   const lowerPath = pathname.toLowerCase()
 
-  // 1. FAST EXIT FOR PUBLIC PAGES - Solve 504 Timeout on Login
-  const publicPaths = [
-    '/', '/login', '/register', '/auth/callback', '/schools', 
-    '/privacy', '/terms', '/forgot-password', '/reset-password', 
-    '/api/schools', '/api/debug', '/admin/trials-test', '/debug-elearning'
+  // 1. FAST EXIT: only dashboard/onboarding pages need a session check here.
+  //    API routes authenticate themselves (and webhooks/crons must not be
+  //    redirected to /login); public marketing/auth pages skip Supabase entirely
+  //    to avoid the login-page 504s this middleware used to cause.
+  //    NOTE: never list '/' as a prefix — every path starts with it.
+  const protectedPrefixes = [
+    '/student', '/teacher', '/parent', '/admin', '/school-admin', '/sponsor', '/onboarding',
   ]
-  const isPublicPath = publicPaths.some((p) => pathname === p || lowerPath.startsWith(p))
-  
-  // If it's a public path, don't even talk to Supabase — just let it through
-  if (isPublicPath) {
+  const isProtected = protectedPrefixes.some((p) => lowerPath === p || lowerPath.startsWith(p + '/'))
+
+  if (!isProtected) {
     return NextResponse.next({ request })
   }
 

@@ -132,7 +132,7 @@ export async function POST(req: NextRequest) {
         .from('document_chunks')
         .select('document_id')
 
-      const chunkedIds = [...new Set((chunkedDocs ?? []).map((c: { document_id: string }) => c.document_id))]
+      const chunkedIds = Array.from(new Set((chunkedDocs ?? []).map((c: { document_id: string }) => c.document_id)))
       const toMigrate = chunkedIds.filter(id => force || !alreadyIngested.has(id))
 
       if (toMigrate.length > 0) {

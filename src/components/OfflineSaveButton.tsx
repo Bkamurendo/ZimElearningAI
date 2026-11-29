@@ -50,7 +50,7 @@ export default function OfflineSaveButton({ lessonId, lessonTitle, content }: Pr
       <Button
         onClick={handleSave}
         disabled={isSaved || saving}
-        variant={isSaved ? "outline" : "emerald"}
+        variant={isSaved ? "outline" : "primary"}
         size="sm"
         className="rounded-xl h-9 px-4 font-black text-[10px] uppercase tracking-widest gap-2 shadow-sm"
       >

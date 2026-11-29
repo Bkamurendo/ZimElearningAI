@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
+import { hasTierAtLeast } from '@/lib/ai-quota'
 import { Users, Plus, ShieldCheck, Search, Users2, Star, ChevronRight, Lock } from 'lucide-react'
 
 export default async function StudySquadsPage() {
@@ -26,11 +27,11 @@ export default async function StudySquadsPage() {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('plan')
+    .select('plan, trial_ends_at')
     .eq('id', user.id)
     .single()
 
-  const isPro = profile?.plan === 'pro' || profile?.plan === 'elite'
+  const isPro = hasTierAtLeast(profile, 'pro')
 
   return (
     <div className="min-h-screen bg-gray-50/50 pb-12">

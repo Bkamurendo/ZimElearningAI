@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
+import { ensureStudentTrial } from '@/lib/trial'
 import { createClient } from '@/lib/supabase/server'
 import type { UserRole } from '@/types/database'
 import { sendSMS } from '@/lib/sms'
@@ -98,7 +99,7 @@ export async function register(formData: FormData): Promise<void> {
     ? (rawRole as UserRole)
     : 'student'
 
-  const { error: signUpError } = await supabase.auth.signUp({
+  const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
     email,
     password,
     options: {
@@ -111,27 +112,25 @@ export async function register(formData: FormData): Promise<void> {
     redirect(`/register?error=${encodeURIComponent(signUpError.message)}`)
   }
 
+  // Start the free trial for new students. signUp returns the user even when
+  // email confirmation means there is no session yet.
+  if (role === 'student' && signUpData?.user?.id) {
+    await ensureStudentTrial(signUpData.user.id)
+  }
+
   // Set role on the profile row created by the trigger
   const { data: authData, error: _userError } = await supabase.auth.getUser()
   const user = authData?.user
   
   if (user) {
     try {
-      // 1. Core Profile Update
-      const trialEndsAt = role === 'student'
-        ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-        : null
-
+      // 1. Core Profile Update (trial is handled by ensureStudentTrial above)
       const curriculum = formData.get('curriculum') as string || 'ZIMSEC'
       const grade = formData.get('grade') as string || 'Form 4'
 
       await supabase
         .from('profiles')
-        .update({ 
-          role, 
-          full_name: fullName, 
-          ...(trialEndsAt ? { trial_ends_at: trialEndsAt } : {}) 
-        })
+        .update({ role, full_name: fullName })
         .eq('id', user.id)
 
       if (role === 'student') {

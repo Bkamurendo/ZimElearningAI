@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { hasPaidAccess } from '@/lib/ai-quota'
 import AiTutorChat from './AiTutorChat'
 
 export default async function AiTutorPage({
@@ -33,7 +34,7 @@ export default async function AiTutorPage({
       .limit(100),
     supabase
       .from('profiles')
-      .select('plan, ai_requests_today, ai_quota_reset_at')
+      .select('plan, trial_ends_at, ai_requests_today, ai_quota_reset_at')
       .eq('id', user.id)
       .single(),
     supabase
@@ -49,7 +50,7 @@ export default async function AiTutorPage({
   }))
 
   const profileData = profileResult.data as { plan: string; ai_requests_today: number; ai_quota_reset_at: string } | null
-  const isPaid = ['starter', 'pro', 'elite'].includes(profileData?.plan ?? 'free')
+  const isPaid = hasPaidAccess(profileData)
 
   // Reset counter if it's a new day
   const now = new Date()

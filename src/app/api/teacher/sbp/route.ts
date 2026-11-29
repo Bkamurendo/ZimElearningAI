@@ -120,13 +120,24 @@ export async function PATCH(req: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const body = await req.json()
-    const { id, ...updates } = body
+    const { id } = body
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 })
+
+    const { data: teacher } = await supabase
+      .from('teacher_profiles').select('id').eq('user_id', user.id).single()
+    if (!teacher) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
+    // Only allow editable fields — never teacher_id, id, created_at, etc.
+    const EDITABLE = ['title', 'description', 'guidelines', 'heritage_theme', 'subject_id',
+      'max_marks', 'due_date', 'zimsec_level', 'published'] as const
+    const updates: Record<string, unknown> = {}
+    for (const key of EDITABLE) if (key in body) updates[key] = body[key]
 
     const { data, error } = await supabase
       .from('sbp_assignments')
       .update(updates)
       .eq('id', id)
+      .eq('teacher_id', teacher.id)
       .select()
       .single()
 
@@ -148,7 +159,10 @@ export async function DELETE(req: NextRequest) {
     const id = searchParams.get('id')
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 })
 
-    const { error } = await supabase.from('sbp_assignments').delete().eq('id', id)
+    const { data: teacher } = await supabase
+      .from('teacher_profiles').select('id').eq('user_id', user.id).single()
+    if (!teacher) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    const { error } = await supabase.from('sbp_assignments').delete().eq('id', id).eq('teacher_id', teacher.id)
     if (error) throw new Error(error.message)
     return NextResponse.json({ ok: true })
   } catch (err) {

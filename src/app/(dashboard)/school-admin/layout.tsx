@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import { enforceMfa } from '@/lib/auth/mfa'
 import { createClient } from '@/lib/supabase/server'
 import SchoolAdminSidebar from './SchoolAdminSidebar'
 
@@ -23,6 +24,8 @@ export default async function SchoolAdminLayout({ children }: { children: React.
   if (!profile.school_id) {
     redirect('/login')
   }
+
+  await enforceMfa(supabase, user.id)
 
   const { data: school } = await supabase
     .from('schools')

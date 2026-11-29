@@ -1,8 +1,11 @@
 export const dynamic = 'force-dynamic';
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { requireCronSecret } from '@/lib/auth/guards'
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const denied = requireCronSecret(request)
+  if (denied) return denied
   try {
     const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -36,6 +39,7 @@ export async function GET(): Promise<NextResponse> {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
+          Authorization: `Bearer ${process.env.CRON_SECRET}`,
         },
       })
 
@@ -250,6 +254,7 @@ async function executeTrigger(supabase: any, trigger: any, results: any) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Authorization: `Bearer ${process.env.CRON_SECRET}`,
       },
       body: JSON.stringify({
         campaignType: campaignType,

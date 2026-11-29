@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { hasTierAtLeast } from '@/lib/ai-quota'
 import {
   Star, TrendingUp, Target, Award,
   CheckCircle2, AlertCircle, Printer, Share2, ChevronLeft, Lock
@@ -23,8 +24,8 @@ export default function PremiumGradeReportPage({ params }: { params: { subjectId
       if (!user) { setError('Unauthorized'); setLoading(false); return }
 
       // 1. Check if user has purchased this report OR is a Pro user
-      const { data: profile } = await supabase.from('profiles').select('plan').eq('id', user.id).single()
-      const isPro = profile?.plan === 'pro' || profile?.plan === 'elite'
+      const { data: profile } = await supabase.from('profiles').select('plan, trial_ends_at').eq('id', user.id).single()
+      const isPro = hasTierAtLeast(profile, 'pro')
 
       const { data: purchase } = await supabase
         .from('one_time_purchases')

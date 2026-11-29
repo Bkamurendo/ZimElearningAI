@@ -76,7 +76,7 @@ export default async function QuizHistoryPage() {
   // Group mastery rows by subject
   const masteryBySubject: Record<string, { name: string; topics: NonNullable<typeof mastery> }> = {}
   for (const m of mastery ?? []) {
-    const sub = m.subjects as { name: string; code: string } | null
+    const sub = (Array.isArray(m.subjects) ? m.subjects[0] : m.subjects) as { name: string; code: string } | null
     if (!sub) continue
     if (!masteryBySubject[sub.code]) masteryBySubject[sub.code] = { name: sub.name, topics: [] }
     masteryBySubject[sub.code].topics.push(m)
@@ -166,7 +166,7 @@ export default async function QuizHistoryPage() {
               {attempts.map(a => {
                 const pct = Math.round((a.score / a.total) * 100)
                 const { ring, text } = scoreRing(pct)
-                const sub = a.subjects as { name: string; code: string } | null
+                const sub = (Array.isArray(a.subjects) ? a.subjects[0] : a.subjects) as { name: string; code: string } | null
                 const date = new Date(a.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
                 return (
                   <div key={a.id} className="flex items-center gap-3 px-4 py-3">

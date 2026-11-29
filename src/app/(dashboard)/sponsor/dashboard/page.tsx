@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import { enforceMfa } from '@/lib/auth/mfa'
 import { createClient } from '@/lib/supabase/server'
 import { 
   Heart, Users, Award, TrendingUp, 
@@ -15,6 +16,7 @@ export default async function SponsorDashboardPage() {
   if (profile?.role !== 'sponsor' && profile?.role !== 'admin') {
     redirect('/student/dashboard')
   }
+  await enforceMfa(supabase, user.id)
 
   // Fetch Sponsor Stats
   // (In a real app, we would join with scholarship_pools and sponsored_students)

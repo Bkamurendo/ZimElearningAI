@@ -13,6 +13,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { createPaynowPayment, PLANS, type PlanId, type MobileMethod } from '@/lib/paynow'
 
 export async function POST(req: NextRequest) {
@@ -57,9 +58,10 @@ export async function POST(req: NextRequest) {
     if (!isOneTime && !isMonitoring) {
       const currentPlan = profile?.plan ?? 'free'
       const targetTier = plan.tier
-      const tierRank: Record<string, number> = { free: 0, starter: 1, pro: 2, elite: 3 }
-      if (currentPlan !== 'free' && (tierRank[currentPlan] ?? 0) >= (tierRank[targetTier] ?? 0)) {
-        return NextResponse.json({ error: `You are already on the ${currentPlan} plan or higher` }, { status: 400 })
+      const tierRank: Record<string, number> = { free: 0, starter: 1, pro: 2, elite: 3, ultimate: 4 }
+      // Same tier = renewal (extends the expiry); only block buying a lower tier
+      if (currentPlan !== 'free' && (tierRank[currentPlan] ?? 0) > (tierRank[targetTier] ?? 0)) {
+        return NextResponse.json({ error: `You are already on the higher ${currentPlan} plan` }, { status: 400 })
       }
     }
 
@@ -144,7 +146,7 @@ export async function POST(req: NextRequest) {
     if (!result.success) {
       console.error('[payments/initiate] Paynow error:', result.error)
       // Mark as failed in DB
-      await supabase
+      await createServiceClient()
         .from('payments')
         .update({ status: 'failed' })
         .eq('id', payment.id)
@@ -154,7 +156,7 @@ export async function POST(req: NextRequest) {
 
     // Store poll URL so we can check status later
     if (result.pollUrl) {
-      await supabase
+      await createServiceClient()
         .from('payments')
         .update({ poll_url: result.pollUrl })
         .eq('id', payment.id)

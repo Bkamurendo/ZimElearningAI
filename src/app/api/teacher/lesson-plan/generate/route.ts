@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server'
+import { enforceAIRateLimit } from '@/lib/ai-quota'
 import { createClient } from '@/lib/supabase/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { KnowledgeEngine } from '@/lib/ai/knowledge-engine'
@@ -13,6 +14,8 @@ export async function POST(req: NextRequest) {
     const supabase = createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const rateDenied = await enforceAIRateLimit(user.id, 'teacher/lesson-plan/generate', 30)
+    if (rateDenied) return rateDenied
 
     const { subject, topic, grade, duration, context } = await req.json() as {
       subject: string

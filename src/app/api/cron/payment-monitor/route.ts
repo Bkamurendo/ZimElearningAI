@@ -13,8 +13,10 @@ export const dynamic = 'force-dynamic';
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { sendEmail } from '@/lib/email'
+import { pollPaynowStatus } from '@/lib/paynow'
+import { amountCovers, extractPaymentId, fulfillPayment, PAYMENT_COLUMNS, type PaymentRow } from '@/lib/payments/fulfill'
 
 const ADMIN_EMAIL = process.env.ADMIN_ALERT_EMAIL ?? process.env.RESEND_FROM_EMAIL?.replace(/.*</, '').replace(/>/, '') ?? 'admin@zim-elearningai.co.zw'
 const CRON_SECRET = process.env.CRON_SECRET ?? ''
@@ -23,12 +25,18 @@ const CRON_SECRET = process.env.CRON_SECRET ?? ''
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   // Verify cron secret (Vercel sets this automatically for cron jobs)
+  if (!CRON_SECRET) {
+    console.error('[payment-monitor] CRON_SECRET env var not set')
+    return NextResponse.json({ error: 'Server misconfiguration' }, { status: 500 })
+  }
   const authHeader = req.headers.get('authorization')
-  if (CRON_SECRET && authHeader !== `Bearer ${CRON_SECRET}`) {
+  if (authHeader !== `Bearer ${CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const supabase = createClient()
+  // Service-role client: a cron request has no user session, so the
+  // cookie-based client would see no payments under RLS.
+  const supabase = createServiceClient()
   const alerts: string[] = []
   const now = new Date()
   const h48Ago = new Date(now.getTime() - 48 * 60 * 60 * 1000).toISOString()
@@ -36,6 +44,37 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const h24Ago = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString()
 
   try {
+    // ── Step 0: Reconcile pending Paynow payments ────────────────────────────
+    // If a webhook was missed, ask Paynow directly and grant what was paid for.
+    const reconciled = { checked: 0, fulfilled: 0 }
+    try {
+      const d14Ago = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000).toISOString()
+      const { data: pending } = await supabase
+        .from('payments')
+        .select(`${PAYMENT_COLUMNS}, poll_url`)
+        .eq('status', 'pending')
+        .not('poll_url', 'is', null)
+        .gte('created_at', d14Ago)
+        .limit(15) // sequential Paynow calls — keep well inside the function time limit
+      for (const p of (pending ?? []) as (PaymentRow & { poll_url: string })[]) {
+        reconciled.checked++
+        const live = await pollPaynowStatus(p.poll_url)
+        const matches = (!live.reference || extractPaymentId(live.reference) === p.id) &&
+          (live.amount === undefined || amountCovers(live.amount, p.amount_usd))
+        if (live.paid && matches) {
+          const r = await fulfillPayment(supabase, p)
+          if (r.ok && !r.alreadyPaid) reconciled.fulfilled++
+        } else if (['cancelled', 'failed'].includes(live.status.toLowerCase())) {
+          await supabase.from('payments').update({ status: live.status.toLowerCase() }).eq('id', p.id).neq('status', 'paid')
+        }
+      }
+      if (reconciled.fulfilled > 0) {
+        alerts.push(`🔁 Reconciled ${reconciled.fulfilled} Paynow payment(s) that were paid but never confirmed by webhook. Those users have now been upgraded.`)
+      }
+    } catch (err) {
+      console.error('[payment-monitor] reconciliation failed:', err)
+    }
+
     // ── Check 1: Payment attempts vs successes in last 48h ───────────────────
 
     const { count: totalAttempts } = await supabase

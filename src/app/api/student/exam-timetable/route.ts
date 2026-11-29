@@ -80,7 +80,11 @@ export async function DELETE(req: NextRequest) {
     const id = new URL(req.url).searchParams.get('id')
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 })
 
-    const { error } = await supabase.from('exam_timetable').delete().eq('id', id)
+    const { data: studentProfile } = await supabase
+      .from('student_profiles').select('id').eq('user_id', user.id).single()
+    if (!studentProfile) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
+    const { error } = await supabase.from('exam_timetable').delete().eq('id', id).eq('student_id', studentProfile.id)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ success: true })
   } catch (err) {

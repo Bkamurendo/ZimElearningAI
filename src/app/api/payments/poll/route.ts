@@ -11,7 +11,9 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { pollPaynowStatus, PLANS, type PlanId } from '@/lib/paynow'
+import { pollPaynowStatus } from '@/lib/paynow'
+import { createServiceClient } from '@/lib/supabase/service'
+import { amountCovers, extractPaymentId, fulfillPayment, type PaymentRow } from '@/lib/payments/fulfill'
 
 export async function GET(req: NextRequest) {
   const supabase = createClient()
@@ -54,80 +56,31 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ status: payment.status })
   }
 
-  // Status still pending in DB — proactively poll Paynow for real-time status
+  // Status still pending in DB — proactively poll Paynow for real-time status.
+  // Writes go through the service client: billing columns aren't user-writable.
   if (payment.poll_url) {
     const live = await pollPaynowStatus(payment.poll_url)
+    const db = createServiceClient()
 
     if (live.paid) {
-      // Callback may not have fired yet — update DB proactively
-      await supabase
-        .from('payments')
-        .update({ status: 'paid', paid_at: new Date().toISOString() })
-        .eq('id', payment.id)
-
-      // Determine the correct plan tier and duration from the PLANS config
-      const plan = PLANS[payment.plan_id as PlanId]
-      const tierName = plan?.tier ?? 'pro'
-      const days = plan?.days ?? 30
-
-      // Handle different payment types
-      const itemType = payment.item_type ?? 'subscription'
-
-      if (itemType === 'ai_grade_report' || itemType === 'subject_pack') {
-        // One-time purchase — record it
-        await supabase.from('one_time_purchases').insert({
-          user_id: payment.user_id,
-          item_type: itemType,
-          item_id: payment.item_id,
-          amount_usd: payment.amount_usd,
-          status: 'completed',
-          payment_id: payment.id,
-        })
-
-        if (itemType === 'subject_pack' && payment.item_id) {
-          await supabase.from('subject_access').upsert({
-            user_id: payment.user_id,
-            subject_id: payment.item_id,
-            expires_at: new Date(new Date().getFullYear(), 11, 31).toISOString(),
-          })
-        }
-
-        return NextResponse.json({ status: 'paid', plan: tierName })
+      // The poll URL is specific to this transaction; still cross-check what Paynow reports
+      const refMismatch = live.reference && extractPaymentId(live.reference) !== payment.id
+      if (refMismatch || (live.amount !== undefined && !amountCovers(live.amount, payment.amount_usd))) {
+        console.error(`[payments/poll] amount mismatch for ${payment.id}: got ${live.amount}, expected ${payment.amount_usd}`)
+        return NextResponse.json({ status: 'pending' })
       }
-
-      if (itemType === 'monitoring') {
-        const expiresAt = new Date()
-        expiresAt.setDate(expiresAt.getDate() + 30)
-        await supabase
-          .from('profiles')
-          .update({ monitoring_expires_at: expiresAt.toISOString() })
-          .eq('id', payment.user_id)
-
-        return NextResponse.json({ status: 'paid', plan: 'monitoring' })
+      const result = await fulfillPayment(db, payment as PaymentRow)
+      if (!result.ok) {
+        console.error('[payments/poll] fulfil failed:', result.reason)
+        return NextResponse.json({ status: 'pending' })
       }
-
-      // Main subscription upgrade — use the actual tier from the plan
-      const expiresAt = new Date()
-      expiresAt.setDate(expiresAt.getDate() + days)
-
-      await supabase
-        .from('profiles')
-        .update({
-          plan: tierName,
-          pro_expires_at: expiresAt.toISOString(),
-        })
-        .eq('id', user.id)
-
-      return NextResponse.json({ status: 'paid', plan: tierName })
+      return NextResponse.json({ status: 'paid', plan: result.tier ?? 'pro' })
     }
 
-    if (live.status.toLowerCase() === 'cancelled' || live.status.toLowerCase() === 'failed') {
-      await supabase
-        .from('payments')
-        .update({ status: live.status.toLowerCase() })
-        .eq('id', payment.id)
-
-      return NextResponse.json({ status: live.status.toLowerCase() })
+    const liveStatus = live.status.toLowerCase()
+    if (liveStatus === 'cancelled' || liveStatus === 'failed') {
+      await db.from('payments').update({ status: liveStatus }).eq('id', payment.id).neq('status', 'paid')
+      return NextResponse.json({ status: liveStatus })
     }
   }
 

@@ -11,6 +11,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { createFlutterwavePayment } from '@/lib/flutterwave'
 import { PLANS, type PlanId } from '@/lib/paynow'
 
@@ -42,9 +43,10 @@ export async function POST(req: NextRequest) {
     // Prevent buying a lower or equal tier (allow upgrades e.g. starter → pro/elite)
     const currentPlan = profile?.plan ?? 'free'
     const targetTier = plan.tier
-    const tierRank: Record<string, number> = { free: 0, starter: 1, pro: 2, elite: 3 }
-    if (currentPlan !== 'free' && (tierRank[currentPlan] ?? 0) >= (tierRank[targetTier] ?? 0)) {
-      return NextResponse.json({ error: `You are already on the ${currentPlan} plan or higher` }, { status: 400 })
+    const tierRank: Record<string, number> = { free: 0, starter: 1, pro: 2, elite: 3, ultimate: 4 }
+    // Same tier = renewal (extends the expiry); only block buying a lower tier
+      if (currentPlan !== 'free' && (tierRank[currentPlan] ?? 0) > (tierRank[targetTier] ?? 0)) {
+      return NextResponse.json({ error: `You are already on the higher ${currentPlan} plan` }, { status: 400 })
     }
 
     // Validate coupon if provided
@@ -110,12 +112,12 @@ export async function POST(req: NextRequest) {
 
     if (!result.success) {
       console.error('[flutterwave/initiate] Flutterwave error:', result.error)
-      await supabase.from('payments').update({ status: 'failed' }).eq('id', payment.id)
+      await createServiceClient().from('payments').update({ status: 'failed' }).eq('id', payment.id)
       return NextResponse.json({ error: result.error ?? 'Failed to create payment link' }, { status: 502 })
     }
 
     // Store tx_ref in paynow_reference column (reusing for cross-gateway)
-    await supabase
+    await createServiceClient()
       .from('payments')
       .update({ paynow_reference: txRef })
       .eq('id', payment.id)

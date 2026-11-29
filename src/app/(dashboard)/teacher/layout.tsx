@@ -1,10 +1,9 @@
-import { createClient } from '@/lib/supabase/server'
+import { requireRole } from '@/lib/auth/guards'
 import TeacherSidebar from './TeacherSidebar'
 import { MobileBottomNav } from '@/components/MobileBottomNav'
 
 export default async function TeacherLayout({ children }: { children: React.ReactNode }) {
-  const supabase = createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { supabase, user } = await requireRole(['teacher', 'admin'])
 
   let userName = 'Teacher'
   let unreadMessages = 0

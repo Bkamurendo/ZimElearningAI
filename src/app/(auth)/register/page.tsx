@@ -108,7 +108,7 @@ export default function RegisterPage({
            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
              © {new Date().getFullYear()} ZimLearn AI
            </p>
-           <PlatformTourButton variant="outline" label="Watch Tour" />
+           <PlatformTourButton variant="ghost" label="Watch Tour" />
         </div>
       </div>
 

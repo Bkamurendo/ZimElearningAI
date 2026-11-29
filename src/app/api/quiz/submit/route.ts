@@ -118,7 +118,11 @@ export async function POST(req: NextRequest) {
       .single()
 
     if (profile?.parent_phone) {
-      const { sendSMS, SMS_TEMPLATES } = await import('@/lib/sms')
+      const { sendSMS } = await import('@/lib/sms')
+      const { count } = await supabase
+        .from('quiz_attempts')
+        .select('id', { count: 'exact', head: true })
+        .eq('student_id', student.id)
       const firstName = profile.full_name?.split(' ')[0] ?? 'Student'
       
       let parentMsg = ''

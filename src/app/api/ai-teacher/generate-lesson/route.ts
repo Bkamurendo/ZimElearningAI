@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { type NextRequest, NextResponse } from 'next/server'
+import { enforceAIQuota } from '@/lib/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 
@@ -9,6 +10,8 @@ export async function POST(req: NextRequest) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorised' }, { status: 401 })
+  const quotaDenied = await enforceAIQuota(supabase, user.id)
+  if (quotaDenied) return quotaDenied
 
   const { topic, subject_name, level = 'O-Level' } = await req.json()
 

@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { createClient } from '@/lib/supabase/server'
+import { hasTierAtLeast } from '@/lib/ai-quota'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { Zap, CheckCircle2, ChevronRight, Lock, Sparkles } from 'lucide-react'
@@ -31,7 +32,7 @@ export default async function SubjectMarketplacePage() {
   if (!user) redirect('/login')
 
   const { data: profile } = await supabase
-    .from('profiles').select('plan, full_name').eq('id', user.id).single()
+    .from('profiles').select('plan, trial_ends_at, full_name').eq('id', user.id).single()
 
   const { data: sp } = await supabase
     .from('student_profiles').select('id, zimsec_level').eq('user_id', user.id).single() as {
@@ -61,7 +62,7 @@ export default async function SubjectMarketplacePage() {
   
   const purchasedIds = new Set((purchasedAccess ?? []).map(a => a.subject_id))
 
-  const isPro = profile?.plan === 'pro' || profile?.plan === 'elite'
+  const isPro = hasTierAtLeast(profile, 'pro')
 
   return (
     <div className="min-h-screen bg-gray-50 pb-12">

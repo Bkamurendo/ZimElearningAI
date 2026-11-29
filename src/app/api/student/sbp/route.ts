@@ -147,10 +147,15 @@ export async function PATCH(req: NextRequest) {
     const { id, project_title } = body
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 })
 
+    const { data: student } = await supabase
+      .from('student_profiles').select('id').eq('user_id', user.id).single()
+    if (!student) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
     const { error } = await supabase
       .from('sbp_submissions')
-      .update({ project_title, updated_at: new Date().toISOString() })
+      .update({ project_title: String(project_title ?? '').slice(0, 200), updated_at: new Date().toISOString() })
       .eq('id', id)
+      .eq('student_id', student.id)
 
     if (error) throw new Error(error.message)
     return NextResponse.json({ ok: true })

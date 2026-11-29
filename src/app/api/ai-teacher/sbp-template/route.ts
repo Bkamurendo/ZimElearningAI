@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { hasPaidAccess } from '@/lib/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 
 export const maxDuration = 120
@@ -17,12 +18,11 @@ export async function POST(req: NextRequest) {
     // Check premium plan — pro, elite, and teachers with starter+ can access
     const { data: profile } = await supabase
       .from('profiles')
-      .select('plan, role')
+      .select('plan, trial_ends_at, role')
       .eq('id', user.id)
       .single() as { data: { plan: string | null; role: string | null } | null; error: unknown }
 
-    const paidPlans = ['starter', 'pro', 'elite']
-    if (!profile?.plan || !paidPlans.includes(profile.plan)) {
+    if (!hasPaidAccess(profile)) {
       return NextResponse.json({ error: 'Premium required', upgrade: true }, { status: 403 })
     }
 
