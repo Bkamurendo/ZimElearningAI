@@ -1,12 +1,38 @@
 export const dynamic = 'force-dynamic';
-import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
 import { sendTrialEndingSMS, sendTrialExpiredSMS } from '@/lib/sms'
 import { sendEmail } from '@/lib/email'
+import { FREE_DAILY_LIMIT } from '@/lib/ai-quota'
 
-export async function POST(): Promise<NextResponse> {
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * GET /api/cron/trial-automation
+ *
+ * Runs once a day from Vercel Cron (see vercel.json). Sends the 3-day and
+ * 1-day "trial ending" reminders, and a single "trial expired" notice to
+ * students whose trial ended in the last 24 hours.
+ *
+ * Protected by CRON_SECRET — Vercel sends `Authorization: Bearer <CRON_SECRET>`.
+ */
+export async function GET(req: NextRequest): Promise<NextResponse> {
+  const secret = process.env.CRON_SECRET
+  if (!secret) {
+    console.error('[TRIAL AUTOMATION] CRON_SECRET env var not set')
+    return NextResponse.json({ error: 'Server misconfiguration' }, { status: 500 })
+  }
+  if (req.headers.get('authorization') !== `Bearer ${secret}`) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
   try {
-    const supabase = createClient()
+    // Service-role client: a cron request has no user session, so the
+    // cookie-based client would see no rows under RLS.
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    )
     const now = new Date()
     
     // Fetch all users with trial periods
@@ -30,7 +56,8 @@ export async function POST(): Promise<NextResponse> {
 
     for (const user of trialUsers || []) {
       try {
-        const daysLeft = Math.ceil((new Date(user.trial_ends_at).getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+        const msLeft = new Date(user.trial_ends_at).getTime() - now.getTime()
+        const daysLeft = Math.ceil(msLeft / DAY_MS)
         const name = user.full_name || 'Student'
 
         // 3-day reminder
@@ -74,7 +101,7 @@ export async function POST(): Promise<NextResponse> {
               <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #334155;">
                 <h1 style="color: #0d9488;">Final Day!</h1>
                 <p>Hi ${name}, this is your final reminder that your <strong>ZimLearn Pro</strong> trial expires tomorrow.</p>
-                <p>Once your trial ends, your AI daily limit will drop to 25 requests. Don't let that happen!</p>
+                <p>Once your trial ends, your AI daily limit will drop to ${FREE_DAILY_LIMIT} requests. Don't let that happen!</p>
                 <div style="margin: 30px 0;">
                   <a href="https://zimlearn.ai/student/upgrade" style="background-color: #0d9488; color: white; padding: 12px 24px; border-radius: 12px; text-decoration: none; font-weight: bold;">Keep My Pro Access</a>
                 </div>
@@ -85,8 +112,8 @@ export async function POST(): Promise<NextResponse> {
           }
         }
 
-        // Expired notification
-        if (daysLeft < 0 && user.plan === 'free') {
+        // Expired notification — only once, on the first run after the trial ends
+        if (msLeft <= 0 && msLeft > -DAY_MS && user.plan === 'free') {
           // SMS
           if (user.phone) {
             await sendTrialExpiredSMS(user.phone, name)

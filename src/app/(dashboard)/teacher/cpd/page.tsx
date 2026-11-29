@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { createClient } from '@/lib/supabase/server'
+import { hasTierAtLeast } from '@/lib/ai-quota'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { Award, Star, Zap, Trophy, ArrowRight, Sparkles, GraduationCap, Printer, Clock } from 'lucide-react'
@@ -16,7 +17,7 @@ export default async function TeacherCPDPage() {
   if (!user) redirect('/login')
 
   const { data: profile } = await supabase
-    .from('profiles').select('plan, full_name').eq('id', user.id).single()
+    .from('profiles').select('plan, trial_ends_at, full_name').eq('id', user.id).single()
 
   // Get CPD points
   const { data: pointsData } = await supabase
@@ -26,7 +27,7 @@ export default async function TeacherCPDPage() {
     .order('created_at', { ascending: false })
   
   const totalPoints = (pointsData ?? []).reduce((acc, curr) => acc + curr.points, 0)
-  const isPro = profile?.plan === 'pro' || profile?.plan === 'elite'
+  const isPro = hasTierAtLeast(profile, 'pro')
 
   // Get earned certificates
   const { data: earnedCerts } = await supabase

@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { hasPaidAccess } from '@/lib/ai-quota'
 import GradePredictorClient from './GradePredictorClient'
 
 export default async function GradePredictorPage() {
@@ -8,8 +9,8 @@ export default async function GradePredictorPage() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const { data: planProfile } = await supabase.from('profiles').select('plan').eq('id', user.id).single()
-  const isPaid = ['starter', 'pro', 'elite'].includes(planProfile?.plan ?? 'free')
+  const { data: planProfile } = await supabase.from('profiles').select('plan, trial_ends_at').eq('id', user.id).single()
+  const isPaid = hasPaidAccess(planProfile)
 
   const { data: studentProfile } = await supabase
     .from('student_profiles')

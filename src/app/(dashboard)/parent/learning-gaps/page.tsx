@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { createClient } from '@/lib/supabase/server'
+import { hasTierAtLeast } from '@/lib/ai-quota'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { 
@@ -19,9 +20,9 @@ export default async function LearningGapAnalysisPage() {
   if (!user) redirect('/login')
 
   const { data: profile } = await supabase
-    .from('profiles').select('plan').eq('id', user.id).single()
+    .from('profiles').select('plan, trial_ends_at').eq('id', user.id).single()
 
-  const isPro = profile?.plan === 'pro' || profile?.plan === 'elite'
+  const isPro = hasTierAtLeast(profile, 'pro')
 
   const GAPS = [
     {

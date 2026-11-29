@@ -5,7 +5,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { retrievePlatformKnowledge } from '@/lib/ai/retriever'
 import { extractTextFromPDF, classifyZimsecDocument } from '@/lib/ai/doc-processor'
 import { NATIVE_LEXICON, LexiconLanguage } from '@/lib/ai/lexicon'
-import { checkAIQuota } from '@/lib/ai-quota'
+import { checkAIQuota, hasPaidAccess } from '@/lib/ai-quota'
 
 
 export const maxDuration = 60
@@ -643,8 +643,8 @@ export async function POST(req: NextRequest) {
     })
 
     // Fetch user profile plan to determine extraction depth
-    const { data: profile } = await supabase.from('profiles').select('plan').eq('id', user.id).single()
-    const isPro = profile?.plan && profile.plan !== 'free'
+    const { data: profile } = await supabase.from('profiles').select('plan, trial_ends_at').eq('id', user.id).single()
+    const isPro = hasPaidAccess(profile)
 
     // 0. Manual Library Resources
     let libraryResourceContext = ''

@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
+import { hasPaidAccess } from '@/lib/ai-quota'
 import { ChevronRight, Library } from 'lucide-react'
 
 // ── Level cards ───────────────────────────────────────────────────────────────
@@ -61,8 +62,8 @@ export default async function ResourcesLandingPage() {
   if (!user) redirect('/login')
 
   // PREMIUM CHECK: Resource Library is a premium feature
-  const { data: profile } = await supabase.from('profiles').select('plan').eq('id', user.id).single()
-  const isPremium = ['starter', 'pro', 'elite'].includes(profile?.plan || 'free')
+  const { data: profile } = await supabase.from('profiles').select('plan, trial_ends_at').eq('id', user.id).single()
+  const isPremium = hasPaidAccess(profile)
 
   if (!isPremium) {
     redirect('/student/upgrade?feature=resource-library')

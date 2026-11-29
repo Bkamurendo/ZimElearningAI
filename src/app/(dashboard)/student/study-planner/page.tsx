@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { hasPaidAccess } from '@/lib/ai-quota'
 import StudyPlannerClient from './StudyPlannerClient'
 
 export default async function StudyPlannerPage() {
@@ -16,8 +17,8 @@ export default async function StudyPlannerPage() {
 
   if (!studentProfile) redirect('/student/dashboard')
 
-  const { data: planProfile } = await supabase.from('profiles').select('plan').eq('id', user.id).single()
-  const isPaid = ['starter', 'pro', 'elite'].includes(planProfile?.plan ?? 'free')
+  const { data: planProfile } = await supabase.from('profiles').select('plan, trial_ends_at').eq('id', user.id).single()
+  const isPaid = hasPaidAccess(planProfile)
 
   type SubjectRow = { name: string; code: string } | null
   const { data: enrolments } = await supabase

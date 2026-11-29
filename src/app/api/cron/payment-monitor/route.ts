@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@supabase/supabase-js'
 import { sendEmail } from '@/lib/email'
 
 const ADMIN_EMAIL = process.env.ADMIN_ALERT_EMAIL ?? process.env.RESEND_FROM_EMAIL?.replace(/.*</, '').replace(/>/, '') ?? 'admin@zim-elearningai.co.zw'
@@ -23,12 +23,21 @@ const CRON_SECRET = process.env.CRON_SECRET ?? ''
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   // Verify cron secret (Vercel sets this automatically for cron jobs)
+  if (!CRON_SECRET) {
+    console.error('[payment-monitor] CRON_SECRET env var not set')
+    return NextResponse.json({ error: 'Server misconfiguration' }, { status: 500 })
+  }
   const authHeader = req.headers.get('authorization')
-  if (CRON_SECRET && authHeader !== `Bearer ${CRON_SECRET}`) {
+  if (authHeader !== `Bearer ${CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const supabase = createClient()
+  // Service-role client: a cron request has no user session, so the
+  // cookie-based client would see no payments under RLS.
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  )
   const alerts: string[] = []
   const now = new Date()
   const h48Ago = new Date(now.getTime() - 48 * 60 * 60 * 1000).toISOString()

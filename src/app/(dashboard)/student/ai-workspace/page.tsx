@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
+import { hasPaidAccess } from '@/lib/ai-quota'
 import {
   Sparkles, BookOpen, ClipboardList, FileText,
   TrendingUp, CalendarCheck, ChevronRight, Brain, Target,
@@ -42,8 +43,8 @@ export default async function AIWorkspacePage() {
   if (!studentProfile) redirect('/student/dashboard')
 
   // PREMIUM CHECK: MaFundi AI Workspace is a premium feature
-  const { data: profile } = await supabase.from('profiles').select('plan').eq('id', user.id).single()
-  const isPremium = ['starter', 'pro', 'elite'].includes(profile?.plan || 'free')
+  const { data: profile } = await supabase.from('profiles').select('plan, trial_ends_at').eq('id', user.id).single()
+  const isPremium = hasPaidAccess(profile)
 
   if (!isPremium) {
     redirect('/student/ai-teacher?from=workspace')
