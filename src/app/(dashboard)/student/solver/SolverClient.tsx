@@ -5,7 +5,7 @@ import Link from 'next/link'
 import {
   Calculator, BookOpen,
   Send, Loader2, Sparkles, ChevronDown, RotateCcw,
-  Lightbulb, ClipboardCheck,
+  Lightbulb, ClipboardCheck, X, Smartphone,
 } from 'lucide-react'
 
 interface Subject {

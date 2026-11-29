@@ -48,6 +48,7 @@ export async function POST(req: NextRequest) {
     subjectCode,
     level,
     mode,
+    documentId,
     documentContext,
     studentAnswer,
     conversationHistory,

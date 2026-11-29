@@ -224,6 +224,14 @@ export async function POST(
 
   const isUserPremium = isPremium(profile)
 
+  // Uploaders always get full access to study tools for their own documents
+  const { data: ownerRow } = await supabase
+    .from('uploaded_documents')
+    .select('uploaded_by')
+    .eq('id', params.id)
+    .maybeSingle()
+  const isOwner = ownerRow?.uploaded_by === user.id
+
   const { content_type, force_regenerate = false } = await req.json() as {
     content_type: string
     force_regenerate?: boolean

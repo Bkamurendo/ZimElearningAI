@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
-import { sendSMS, SMS_TEMPLATES } from '@/lib/sms'
+import { sendSMS } from '@/lib/sms'
 
 /**
  * Weekly Progress Sync for Parents
@@ -39,7 +39,7 @@ export async function GET() {
       
       const { data: recentAttempts } = await supabase
         .from('quiz_attempts')
-        .select('id, subject_id, score, total')
+        .select('id, subject_id, score, total, created_at')
         .eq('student_id', student.id)
         .gte('created_at', sevenDaysAgo.toISOString())
 
