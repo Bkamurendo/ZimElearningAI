@@ -46,10 +46,11 @@ export default async function StudentLayout({ children }: { children: React.Reac
 
         if (planData) {
           let effectivePlan = (planData.plan ?? 'free') as typeof plan
-          const schoolSub = (profile as any)?.schools
+          const rawSchool = (profile as any)?.schools
+          const schoolSub = Array.isArray(rawSchool) ? rawSchool[0] : rawSchool
           if (effectivePlan === 'free' && schoolSub?.subscription_plan === 'pro') {
             const expiresAt = schoolSub.subscription_expires_at
-            if (!expiresAt || new Date(expiresAt) > new Date()) effectivePlan = 'pro'
+            if (!expiresAt || new Date(expiresAt) > new Date()) effectivePlan = 'pro' as typeof plan
           }
           plan = effectivePlan
           trialEndsAt = planData.trial_ends_at ?? null

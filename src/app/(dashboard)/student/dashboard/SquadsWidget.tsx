@@ -33,7 +33,7 @@ export default function SquadsWidget() {
           <Users size={14} /> My Study Squads
         </h3>
         <Link href="/student/squads/create">
-          <Button variant="ghost" size="xs" className="text-emerald-600 font-black uppercase text-xs tracking-widest">
+          <Button variant="ghost" size="sm" className="text-emerald-600 font-black uppercase text-xs tracking-widest">
             <Plus size={12} className="mr-1" /> New Squad
           </Button>
         </Link>

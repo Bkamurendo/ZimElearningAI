@@ -36,3 +36,10 @@ yarn-error.log*
 next-env.d.ts
 
 .vercel
+
+# Local Claude Code settings can contain tokens from saved commands
+.claude/settings.local.json
+
+# Scratch output
+*.log
+tmp/

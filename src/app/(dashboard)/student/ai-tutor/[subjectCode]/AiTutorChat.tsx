@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Send, ChevronLeft, Bot, Sparkles, User, Info, Lock } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 interface Message {
@@ -63,7 +63,7 @@ function getSamplePrompts(subjectName: string, level: string, grade: string | nu
   ]
 }
 
-const markdownComponents = {
+const markdownComponents: Components = {
   h1: ({ children }) => <h1 className="text-base font-black text-slate-900 dark:text-white mt-4 mb-2 first:mt-0">{children}</h1>,
   h2: ({ children }) => <h2 className="text-sm font-black text-slate-900 dark:text-white mt-4 mb-2 first:mt-0 uppercase tracking-tight">{children}</h2>,
   h3: ({ children }) => <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-3 mb-1.5 first:mt-0">{children}</h3>,

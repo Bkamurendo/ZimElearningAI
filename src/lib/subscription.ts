@@ -112,15 +112,14 @@ export function isUnlimitedAI(plan: Plan): boolean {
 /**
  * Check if a user has active premium access (via plan, trial, or role)
  */
+type SchoolSub = { subscription_plan: string | null; subscription_expires_at: string | null }
+
 export function isPremium(profile: {
   plan?: string | null
   pro_expires_at?: string | null
   trial_ends_at?: string | null
   role?: string | null
-  schools?: {
-    subscription_plan: string | null
-    subscription_expires_at: string | null
-  } | null
+  schools?: SchoolSub | SchoolSub[] | null
 } | null | undefined): boolean {
   if (!profile) return false
 
@@ -144,10 +143,12 @@ export function isPremium(profile: {
     if (new Date(profile.pro_expires_at) > now) return true
   }
 
-  // 3. Check if user belongs to a school with an active premium subscription
-  if (profile.schools && profile.schools.subscription_plan === 'pro') {
-    if (!profile.schools.subscription_expires_at) return true
-    if (new Date(profile.schools.subscription_expires_at) > now) return true
+  // 3. Check if user belongs to a school with an active premium subscription.
+  //    The joined row can come back as an object or a one-element array.
+  const school = Array.isArray(profile.schools) ? profile.schools[0] : profile.schools
+  if (school && school.subscription_plan === 'pro') {
+    if (!school.subscription_expires_at) return true
+    if (new Date(school.subscription_expires_at) > now) return true
   }
 
   return false
