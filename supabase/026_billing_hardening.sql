@@ -6,7 +6,7 @@
 -- 1. The "profiles_update" policy lets a signed-in user UPDATE their own row,
 --    and only `role` was protected (migration 009). Any user could therefore
 --    call the API with the public anon key and set plan = 'ultimate',
---    pro_expires_at = 2099-01-01, etc. This trigger blocks changes to billing
+--    pro_expires_at = 2099-01-01, or reset their AI allowance. This trigger blocks changes to billing
 --    columns unless the change comes from the service role (server code) or
 --    an admin.
 --
@@ -20,6 +20,8 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS pro_expires_at        times
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS trial_ends_at         timestamptz;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS monitoring_expires_at timestamptz;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS referral_credits      integer DEFAULT 0;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS ai_requests_today     integer DEFAULT 0;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS ai_quota_reset_at     timestamptz;
 
 CREATE OR REPLACE FUNCTION public.prevent_billing_self_edit()
 RETURNS TRIGGER AS $$
@@ -42,6 +44,8 @@ BEGIN
   OR NEW.trial_ends_at         IS DISTINCT FROM OLD.trial_ends_at
   OR NEW.monitoring_expires_at IS DISTINCT FROM OLD.monitoring_expires_at
   OR NEW.referral_credits      IS DISTINCT FROM OLD.referral_credits
+  OR NEW.ai_requests_today     IS DISTINCT FROM OLD.ai_requests_today
+  OR NEW.ai_quota_reset_at     IS DISTINCT FROM OLD.ai_quota_reset_at
   THEN
     RAISE EXCEPTION 'Forbidden: billing fields can only be changed by the server (code: BILLING_SELF_EDIT)';
   END IF;

@@ -1,11 +1,14 @@
 export const dynamic = 'force-dynamic';
 import { createClient } from '@/lib/supabase/server'
+import { enforceAIRateLimit } from '@/lib/ai-quota'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(req: NextRequest) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const rateDenied = await enforceAIRateLimit(user.id, 'student/revision-pack', 20)
+  if (rateDenied) return rateDenied
 
   const subjectCode = req.nextUrl.searchParams.get('subjectCode')
   if (!subjectCode) {

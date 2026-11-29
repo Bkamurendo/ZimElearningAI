@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server'
+import { enforceAIRateLimit } from '@/lib/ai-quota'
 import { createClient } from '@/lib/supabase/server'
 
 export const maxDuration = 60
@@ -20,6 +21,8 @@ export async function GET() {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const rateDenied = await enforceAIRateLimit(user.id, 'student/adaptive-path', 20)
+    if (rateDenied) return rateDenied
 
     // Get student profile
     const { data: studentProfile } = await supabase

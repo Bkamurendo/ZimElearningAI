@@ -17,7 +17,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  const schoolId = req.nextUrl.searchParams.get('schoolId') ?? profile?.school_id
+  // Only platform admins may view another school's report
+  const schoolId = profile?.role === 'admin'
+    ? (req.nextUrl.searchParams.get('schoolId') ?? profile?.school_id)
+    : profile?.school_id
   if (!schoolId) return NextResponse.json({ error: 'No school ID' }, { status: 400 })
 
   // Fetch school info

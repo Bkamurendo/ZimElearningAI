@@ -88,8 +88,10 @@ export async function checkAIQuota(
     return { allowed: false, used, limit: FREE_DAILY_LIMIT, remaining: 0, resetsAt: tomorrowMidnightUTC() }
   }
 
-  // Increment counter
-  await supabase.from('profiles').update({
+  // Increment counter with the service client: the quota columns are not
+  // user-writable (otherwise anyone could reset their own allowance).
+  const { createServiceClient } = await import('@/lib/supabase/service')
+  await createServiceClient().from('profiles').update({
     ai_requests_today: used + 1,
     ...(isNewDay && { ai_quota_reset_at: now.toISOString() }),
   }).eq('id', userId)
@@ -107,4 +109,28 @@ function tomorrowMidnightUTC(): string {
   const d = new Date()
   d.setUTCHours(24, 0, 0, 0)
   return d.toISOString()
+}
+
+/**
+ * Route helper: enforce the daily AI allowance. Returns a 429 response to send
+ * back, or null when the request may proceed (and has been counted).
+ */
+export async function enforceAIQuota(supabase: SupabaseClient, userId: string) {
+  const quota = await checkAIQuota(supabase, userId)
+  if (quota.allowed) return null
+  const { NextResponse } = await import('next/server')
+  return NextResponse.json({
+    error: `Daily AI limit reached (${quota.limit} requests/day on the free plan). Upgrade for unlimited access.`,
+    quota,
+    upgrade_url: '/student/upgrade',
+  }, { status: 429 })
+}
+
+/** Route helper: per-user hourly cap for AI endpoints that don't use the daily allowance. */
+export async function enforceAIRateLimit(userId: string, bucket: string, limitPerHour = 30) {
+  const { checkRateLimit } = await import('@/lib/rate-limit')
+  const rl = checkRateLimit(`ai:${bucket}:${userId}`, { limit: limitPerHour, windowSecs: 3600 })
+  if (rl.success) return null
+  const { NextResponse } = await import('next/server')
+  return NextResponse.json({ error: `Too many requests. Try again in ${rl.retryAfterSecs}s.` }, { status: 429 })
 }
