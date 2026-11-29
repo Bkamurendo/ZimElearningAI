@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
@@ -17,8 +18,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const { code } = await req.json() as { code?: string }
     if (!code) return NextResponse.json({ error: 'No code provided' }, { status: 400 })
 
+    const db = createServiceClient()
+
     // Look up the gift code
-    const { data: gift } = await supabase
+    const { data: gift } = await db
       .from('gift_codes')
       .select('*')
       .eq('code', code.trim().toUpperCase())
@@ -31,22 +34,27 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: 'This gift code has expired.' }, { status: 400 })
     }
 
-    // Activate the plan on the student's profile
-    const expiresAt = new Date()
-    expiresAt.setDate(expiresAt.getDate() + gift.days)
-
-    await supabase.from('profiles').update({
-      plan: gift.plan_tier,
-      pro_expires_at: expiresAt.toISOString(),
-    }).eq('id', user.id)
-
-    // Mark the gift code as redeemed
-    await supabase.from('gift_codes').update({
+    // Claim the code atomically first, so two simultaneous redeems can't both succeed
+    const { data: claimed } = await db.from('gift_codes').update({
       redeemed: true,
       redeemed_at: new Date().toISOString(),
       redeemed_by: user.id,
       recipient_user_id: user.id,
-    }).eq('id', gift.id)
+    }).eq('id', gift.id).eq('redeemed', false).select('id')
+    if (!claimed || claimed.length === 0) {
+      return NextResponse.json({ error: 'This gift code has already been redeemed.' }, { status: 400 })
+    }
+
+    // Activate the plan — extend an active subscription rather than resetting it
+    const { data: prof } = await db.from('profiles').select('pro_expires_at').eq('id', user.id).single()
+    const current = prof?.pro_expires_at ? new Date(prof.pro_expires_at) : null
+    const expiresAt = current && current > new Date() ? current : new Date()
+    expiresAt.setDate(expiresAt.getDate() + gift.days)
+
+    await db.from('profiles').update({
+      plan: gift.plan_tier,
+      pro_expires_at: expiresAt.toISOString(),
+    }).eq('id', user.id)
 
     return NextResponse.json({ ok: true, tier: gift.plan_tier, days: gift.days })
   } catch (err) {

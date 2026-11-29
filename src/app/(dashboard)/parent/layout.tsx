@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { requireRole } from '@/lib/auth/guards'
 import ParentSidebar from './ParentSidebar'
 
 export default async function ParentLayout({
@@ -6,10 +6,7 @@ export default async function ParentLayout({
 }: {
   children: React.ReactNode
 }) {
-  const supabase = createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const { supabase, user } = await requireRole(['parent', 'admin'])
 
   let userName = 'Parent'
   if (user) {

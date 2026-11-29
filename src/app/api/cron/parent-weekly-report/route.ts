@@ -18,7 +18,8 @@ export const dynamic = 'force-dynamic';
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
+import { requireCronSecret } from '@/lib/auth/guards'
 import { sendSMS } from '@/lib/sms'
 import { SMS_TEMPLATES } from '@/lib/sms-templates'
 import { sendEmail } from '@/lib/email'
@@ -102,7 +103,7 @@ function weeklyReportEmailHtml(parentName: string, reports: ChildReport[]): stri
 
 /** Check if a table exists by attempting a limited query */
 async function tableExists(
-  supabase: ReturnType<typeof createClient>,
+  supabase: ReturnType<typeof createServiceClient>,
   table: string
 ): Promise<boolean> {
   const { error } = await supabase.from(table).select('*').limit(0)
@@ -113,15 +114,10 @@ async function tableExists(
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   // Auth check
-  const cronSecret = process.env.CRON_SECRET
-  if (cronSecret) {
-    const token = req.headers.get('authorization')?.replace('Bearer ', '')
-    if (token !== cronSecret) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-  }
+  const denied = requireCronSecret(req)
+  if (denied) return denied
 
-  const supabase = createClient()
+  const supabase = createServiceClient()
   const stats = { processed: 0, sent: 0, failed: 0, errors: [] as string[] }
 
   try {

@@ -7,7 +7,9 @@ export const dynamic = 'force-dynamic';
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
+import { amountCovers, extractPaymentId } from '@/lib/payments/fulfill'
+import { escapeHtml } from '@/lib/escape-html'
 import { verifyFlutterwavePayment } from '@/lib/flutterwave'
 import { sendEmail } from '@/lib/email'
 
@@ -20,7 +22,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   if (!giftId) return NextResponse.redirect(`${base}/gift?status=error`)
 
-  const supabase = createClient()
+  const supabase = createServiceClient()
 
   if (flwStatus === 'cancelled') {
     return NextResponse.redirect(`${base}/gift?status=cancelled`)
@@ -43,14 +45,26 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return NextResponse.redirect(`${base}/gift?status=error`)
   }
 
-  // Mark gift code as paid
-  await supabase.from('gift_codes').update({ paid: true }).eq('id', giftId)
+  // The redirect can be forged: only accept a Flutterwave transaction that was
+  // created for THIS gift and covers its price.
+  if (extractPaymentId(verification.txRef) !== String(gift.id).toLowerCase() ||
+      !amountCovers(verification.amount, gift.amount_usd)) {
+    console.error(`[gift/verify] transaction ${transactionId} does not match gift ${gift.id}`)
+    return NextResponse.redirect(`${base}/gift?status=failed`)
+  }
+
+  // Mark gift code as paid — atomically, so a replayed redirect can't resend it
+  const { data: claimed } = await supabase
+    .from('gift_codes').update({ paid: true }).eq('id', giftId).eq('paid', false).select('id')
+  if (!claimed || claimed.length === 0) {
+    return NextResponse.redirect(`${base}/gift?status=error`)
+  }
 
   // Send the gift code email
   const emailTo = gift.recipient_email ?? gift.purchaser_email
   const isForSelf = !gift.recipient_email
   const giftMessage = gift.gift_message
-    ? `<div style="background:#f0fdf4;border-left:4px solid #16a34a;padding:16px;margin:20px 0;border-radius:0 8px 8px 0"><p style="font-style:italic;color:#374151;margin:0">"${gift.gift_message}"</p><p style="color:#6b7280;font-size:12px;margin:8px 0 0">— ${gift.purchaser_name}</p></div>`
+    ? `<div style="background:#f0fdf4;border-left:4px solid #16a34a;padding:16px;margin:20px 0;border-radius:0 8px 8px 0"><p style="font-style:italic;color:#374151;margin:0">"${escapeHtml(gift.gift_message)}"</p><p style="color:#6b7280;font-size:12px;margin:8px 0 0">— ${escapeHtml(gift.purchaser_name)}</p></div>`
     : ''
 
   try {
@@ -66,7 +80,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           <p style="color:#e0e7ff;margin:8px 0 0;font-size:15px">${gift.days} days of ZimLearn ${gift.plan_tier} access</p>
         </div>
         <div style="padding:36px;background:#fff;border-radius:0 0 16px 16px">
-          ${!isForSelf ? `<p style="font-size:16px;color:#374151">${gift.purchaser_name} has gifted you access to ZimLearn — Zimbabwe's leading ZIMSEC AI learning platform.</p>` : ''}
+          ${!isForSelf ? `<p style="font-size:16px;color:#374151">${escapeHtml(gift.purchaser_name)} has gifted you access to ZimLearn — Zimbabwe's leading ZIMSEC AI learning platform.</p>` : ''}
           ${giftMessage}
           <p style="font-size:14px;color:#374151">Use this code to activate your ${gift.plan_tier} plan:</p>
           <div style="background:#1e1b4b;border-radius:12px;padding:24px;text-align:center;margin:20px 0">
@@ -106,7 +120,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         `✅ Your ZimLearn gift was sent to ${gift.recipient_email}`,
         `<div style="font-family:sans-serif;max-width:500px;margin:0 auto;padding:32px;background:#fff;border-radius:12px">
           <h2 style="color:#374151">Gift sent! 🎉</h2>
-          <p style="color:#6b7280">Your ZimLearn gift (${gift.days} days ${gift.plan_tier} access) has been sent to <strong>${gift.recipient_email}</strong>.</p>
+          <p style="color:#6b7280">Your ZimLearn gift (${gift.days} days ${gift.plan_tier} access) has been sent to <strong>${escapeHtml(gift.recipient_email)}</strong>.</p>
           <p style="color:#6b7280">Gift code: <strong style="font-family:monospace;font-size:18px;color:#6366f1">${gift.code}</strong></p>
           <p style="color:#9ca3af;font-size:13px">Thank you for supporting a student's education!</p>
         </div>`

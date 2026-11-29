@@ -1,6 +1,7 @@
 'use server'
 
 import { redirect } from 'next/navigation'
+import { ensureStudentTrial } from '@/lib/trial'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import type { ZimsecLevel } from '@/types/database'
@@ -42,6 +43,9 @@ export async function completeStudentOnboarding(formData: FormData): Promise<{ s
   // Mark onboarding complete so the dashboard is accessible
   await supabase.from('profiles').update({ onboarding_completed: true }).eq('id', user.id)
 
+  // Covers Google sign-ups, which never pass through the register action
+  await ensureStudentTrial(user.id)
+
   return { success: true }
 }
 
@@ -52,7 +56,9 @@ export async function completeGeneralOnboarding(formData: FormData): Promise<voi
   const user = data?.user
   if (authError || !user) redirect('/login')
 
-  const role = formData.get('role') as string
+  // Only self-service roles may be chosen here; admin/school_admin are assigned by staff
+  const rawRole = formData.get('role') as string
+  const role = ['student', 'teacher', 'parent'].includes(rawRole) ? rawRole : 'student'
 
   await supabase
     .from('profiles')
@@ -68,6 +74,8 @@ export async function completeGeneralOnboarding(formData: FormData): Promise<voi
     const phone = formData.get('phone_number') as string
     await supabase.from('parent_profiles').upsert({ user_id: user.id, phone_number: phone })
   }
+
+  if (role === 'student') await ensureStudentTrial(user.id)
 
   revalidatePath('/', 'layout')
   redirect(`/${role}/dashboard`)

@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { createFlutterwavePayment } from '@/lib/flutterwave'
 import { PLANS, type PlanId } from '@/lib/paynow'
 
@@ -32,11 +32,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (!planId || !purchaserName || !purchaserEmail) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!EMAIL_RE.test(purchaserEmail) || (recipientEmail && !EMAIL_RE.test(recipientEmail))) {
+      return NextResponse.json({ error: 'Invalid email address' }, { status: 400 })
+    }
+    if (purchaserName.length > 100 || (giftMessage && giftMessage.length > 500)) {
+      return NextResponse.json({ error: 'Name or message too long' }, { status: 400 })
+    }
 
     const plan = PLANS[planId]
     if (!plan) return NextResponse.json({ error: 'Invalid plan' }, { status: 400 })
 
-    const supabase = createClient()
+    const supabase = createServiceClient()
     const code = generateGiftCode()
     const base = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'
 
@@ -62,7 +69,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: 'Failed to create gift record' }, { status: 500 })
     }
 
-    const txRef = `zimlearn-gift-${planId}-${gift.id.slice(0, 8)}-${Date.now()}`
+    // Ends with the full gift UUID so /api/gift/verify can tie the transaction to this gift
+    const txRef = `zimlearn-gift-${planId}-${Date.now()}-${gift.id}`
 
     // Initiate Flutterwave payment (supports international cards)
     const result = await createFlutterwavePayment({

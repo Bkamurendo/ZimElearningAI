@@ -16,7 +16,8 @@ export const dynamic = 'force-dynamic';
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
+import { requireCronSecret } from '@/lib/auth/guards'
 import { sendSMS } from '@/lib/sms'
 import { SMS_TEMPLATES } from '@/lib/sms-templates'
 import { sendEmail } from '@/lib/email'
@@ -189,7 +190,7 @@ async function sendReminder(
   user: TrialUser,
   stage: ReminderStage,
   summary: CronSummary,
-  supabase: ReturnType<typeof createClient>
+  supabase: ReturnType<typeof createServiceClient>
 ) {
   const name = user.full_name?.split(' ')[0] || 'Student'
   const stageSummary = summary.stages[stage]
@@ -250,15 +251,10 @@ async function sendReminder(
 // ── Route handler ─────────────────────────────────────────────────────────────
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const cronSecret = process.env.CRON_SECRET
-  if (cronSecret) {
-    const token = req.headers.get('authorization')?.replace('Bearer ', '')
-    if (token !== cronSecret) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-  }
+  const denied = requireCronSecret(req)
+  if (denied) return denied
 
-  const supabase = createClient()
+  const supabase = createServiceClient()
 
   const summary: CronSummary = {
     stages: {
