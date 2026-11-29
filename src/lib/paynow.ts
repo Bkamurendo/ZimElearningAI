@@ -138,9 +138,8 @@ export function parsePaynowCallback(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _integrationKey: string
 ): { valid: boolean; reference?: string; status?: string; paynowReference?: string; amount?: number } {
-  const pn = buildClient()
-
   try {
+    const pn = buildClient()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const parsed: any = pn.parseStatusUpdate(body)
 
