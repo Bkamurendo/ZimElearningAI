@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { escapeHtml } from '@/lib/escape-html'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   X, Play, Pause, ChevronLeft, ChevronRight,
@@ -189,7 +190,7 @@ function EquationSlide({ slide, colors }: SlideProps) {
     try {
       return katex.renderToString(slide.equation, { displayMode: true, throwOnError: false })
     } catch {
-      return `<code style="color:white">${slide.equation}</code>`
+      return `<code style="color:white">${escapeHtml(slide.equation)}</code>`
     }
   })()
 
@@ -230,7 +231,7 @@ function DiagramSlide({ slide, colors }: SlideProps) {
     if (!slide.diagram) return
     let cancelled = false
     import('mermaid').then(({ default: mermaid }) => {
-      mermaid.initialize({ startOnLoad: false, theme: 'dark', darkMode: true })
+      mermaid.initialize({ startOnLoad: false, theme: 'dark', darkMode: true, securityLevel: 'strict' })
       const uid = `merm-${slide.id}-${Date.now()}`
       mermaid.render(uid, slide.diagram!).then(({ svg }) => {
         if (!cancelled) setSvgContent(svg)

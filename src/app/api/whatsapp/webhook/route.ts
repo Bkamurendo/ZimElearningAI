@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createHmac, timingSafeEqual } from 'crypto'
+import { createServiceClient } from '@/lib/supabase/service'
 import Anthropic from '@anthropic-ai/sdk'
 import { sendSMS } from '@/lib/sms'
 import { hasPaidAccess } from '@/lib/ai-quota'
@@ -28,7 +29,8 @@ export async function GET(req: NextRequest) {
   const verify_token = searchParams.get('hub.verify_token')
 
   // Meta WhatsApp Business API verification
-  if (challenge && verify_token === (process.env.WHATSAPP_VERIFY_TOKEN || 'zimlearn_verify')) {
+  const expected = process.env.WHATSAPP_VERIFY_TOKEN
+  if (challenge && expected && verify_token === expected) {
     return new NextResponse(challenge, { status: 200 })
   }
 
@@ -36,11 +38,60 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ ok: true, service: 'MaFundi WhatsApp Webhook' })
 }
 
+/**
+ * Inbound messages must be authenticated, otherwise anyone can POST a fake
+ * "From" number and make us send SMS (billed to us) or impersonate a student.
+ * - Twilio: X-Twilio-Signature checked with TWILIO_AUTH_TOKEN.
+ * - Other providers: configure the webhook URL with ?token=WHATSAPP_WEBHOOK_SECRET.
+ * Fails closed when neither is configured.
+ */
+function isAuthenticWebhook(req: NextRequest, form: FormData): boolean {
+  const twilioToken = process.env.TWILIO_AUTH_TOKEN
+  const signature = req.headers.get('x-twilio-signature')
+  if (twilioToken && signature) {
+    const site = (process.env.NEXT_PUBLIC_SITE_URL ?? '').replace(/\/$/, '')
+    const url = `${site}${req.nextUrl.pathname}${req.nextUrl.search}`
+    const params = Array.from(form.keys()).sort()
+      .map((k) => k + (form.get(k)?.toString() ?? '')).join('')
+    const digest = createHmac('sha1', twilioToken).update(url + params).digest('base64')
+    const a = Buffer.from(digest), b = Buffer.from(signature)
+    return a.length === b.length && timingSafeEqual(a, b)
+  }
+  const secret = process.env.WHATSAPP_WEBHOOK_SECRET
+  return !!secret && req.nextUrl.searchParams.get('token') === secret
+}
+
+/** +263771234567 and 0771234567 refer to the same Zimbabwean number. */
+function phoneVariants(phone: string): string[] {
+  const digits = phone.replace(/[^\d+]/g, '')
+  const variants = new Set([phone, digits])
+  if (digits.startsWith('+263')) variants.add('0' + digits.slice(4))
+  if (digits.startsWith('263')) { variants.add('+' + digits); variants.add('0' + digits.slice(3)) }
+  if (digits.startsWith('0')) variants.add('+263' + digits.slice(1))
+  return Array.from(variants)
+}
+
+/** Only fetch media from the messaging provider, never an arbitrary URL (SSRF). */
+function isTrustedMediaUrl(raw: string | undefined): raw is string {
+  if (!raw) return false
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'https:' && (u.hostname === 'api.twilio.com' || u.hostname.endsWith('.twilio.com'))
+  } catch {
+    return false
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData()
+    if (!isAuthenticWebhook(req, formData)) {
+      return NextResponse.json({ ok: false }, { status: 401 })
+    }
     // Support both Twilio (From/Body/Media) and Africa's Talking
-    const from = formData.get('From')?.toString() || formData.get('from')?.toString()
+    // Twilio sends "whatsapp:+2637…"; profiles store the bare number
+    const rawFrom = formData.get('From')?.toString() || formData.get('from')?.toString()
+    const from = rawFrom?.replace(/^whatsapp:/i, '').trim()
     const text = formData.get('Body')?.toString() || formData.get('text')?.toString() || ''
     const numMedia = parseInt(formData.get('NumMedia')?.toString() || '0')
     const mediaUrl = formData.get('MediaUrl0')?.toString()
@@ -50,14 +101,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false }, { status: 400 })
     }
 
-    const supabase = createClient()
+    // No user session on a webhook — the service client is required to see profiles.
+    const supabase = createServiceClient()
 
     // 1. Identify student by phone number
     const { data: profile } = await supabase
       .from('profiles')
       .select('id, full_name, role, plan, trial_ends_at')
-      .eq('phone', from)
-      .single()
+      .in('phone', phoneVariants(from))
+      .limit(1)
+      .maybeSingle()
 
     if (!profile || profile.role !== 'student') {
       // If not registered, send a welcome/invite message
@@ -102,12 +155,13 @@ export async function POST(req: NextRequest) {
       .from('ai_teacher_messages')
       .select('role, content')
       .eq('conversation_id', convId)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(8)
 
-    const mappedMessages: any[] = (history || []).map(h => ({ role: h.role as 'user' | 'assistant', content: h.content }))
+    // Newest 8, back in chronological order for the model
+    const mappedMessages: any[] = (history || []).reverse().map(h => ({ role: h.role as 'user' | 'assistant', content: h.content }))
 
-    if (numMedia > 0 && mediaUrl && mappedMessages.length > 0) {
+    if (numMedia > 0 && isTrustedMediaUrl(mediaUrl) && mappedMessages.length > 0) {
       try {
         const imgRes = await fetch(mediaUrl)
         const arrayBuffer = await imgRes.arrayBuffer()

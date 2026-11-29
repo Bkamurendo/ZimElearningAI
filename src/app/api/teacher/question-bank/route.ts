@@ -82,7 +82,12 @@ export async function DELETE(req: NextRequest) {
     const id = searchParams.get('id')
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 })
 
-    await supabase.from('question_bank').delete().eq('id', id)
+    const { data: teacher } = await supabase
+      .from('teacher_profiles').select('id').eq('user_id', user.id).single()
+    if (!teacher) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
+    // Only delete the caller's own questions
+    await supabase.from('question_bank').delete().eq('id', id).eq('teacher_id', teacher.id)
     return NextResponse.json({ ok: true })
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Server error' }, { status: 500 })

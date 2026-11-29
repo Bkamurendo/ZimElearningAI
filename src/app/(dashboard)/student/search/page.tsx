@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { redirect } from 'next/navigation'
+import { sanitizeFilterText } from '@/lib/postgrest'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { Search, FileText, BookOpen, ChevronRight } from 'lucide-react'
@@ -49,8 +50,9 @@ export default async function SearchPage({
     .order('created_at', { ascending: false })
     .limit(60)
 
-  if (query) {
-    dbQuery = dbQuery.or(`title.ilike.%${query}%,ai_summary.ilike.%${query}%`)
+  const safeQuery = sanitizeFilterText(query ?? '')
+  if (safeQuery) {
+    dbQuery = dbQuery.or(`title.ilike.%${safeQuery}%,ai_summary.ilike.%${safeQuery}%`)
   }
   if (docType !== 'all') {
     dbQuery = dbQuery.eq('document_type', docType)

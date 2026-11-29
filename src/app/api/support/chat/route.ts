@@ -13,6 +13,7 @@
  */
 
 import { NextRequest } from 'next/server'
+import { checkRateLimit } from '@/lib/rate-limit'
 import Anthropic from '@anthropic-ai/sdk'
 
 const client = new Anthropic()
@@ -79,11 +80,29 @@ Payments are processed instantly. If a payment is not reflecting after 10 minute
 
 export async function POST(req: NextRequest) {
   try {
-    const { messages } = (await req.json()) as {
+    // Public endpoint: rate-limit per IP so it can't be used as a free AI proxy
+    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip') || 'unknown'
+    const rl = checkRateLimit(`support-chat:${ip}`, { limit: 20, windowSecs: 3600 })
+    if (!rl.success) {
+      return new Response(
+        `data: ${JSON.stringify({ type: 'error', message: 'Too many messages — please try again later or email support.' })}\n\ndata: [DONE]\n\n`,
+        { status: 429, headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } },
+      )
+    }
+
+    const { messages: rawMessages } = (await req.json()) as {
       messages: { role: 'user' | 'assistant'; content: string }[]
     }
 
-    if (!Array.isArray(messages) || messages.length === 0) {
+    // Keep only well-formed turns, the last 10, each capped at 2,000 characters
+    const messages = (Array.isArray(rawMessages) ? rawMessages : [])
+      .filter((m) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }))
+    // The conversation must start with a user turn
+    while (messages.length && messages[0].role !== 'user') messages.shift()
+
+    if (messages.length === 0) {
       return new Response(
         `data: ${JSON.stringify({ type: 'error', message: 'messages array required' })}\n\ndata: [DONE]\n\n`,
         { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } },

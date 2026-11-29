@@ -3,6 +3,21 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 
 // GET — all student submissions for a specific SBP assignment (with stage entries)
+/** The caller must be the teacher who owns the assignment (or an admin). */
+async function canManageAssignment(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  assignmentId: string,
+): Promise<boolean> {
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', userId).single()
+  if (profile?.role === 'admin') return true
+  const { data: teacher } = await supabase.from('teacher_profiles').select('id').eq('user_id', userId).single()
+  if (!teacher) return false
+  const { data: assignment } = await supabase
+    .from('sbp_assignments').select('teacher_id').eq('id', assignmentId).single()
+  return !!assignment && assignment.teacher_id === teacher.id
+}
+
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const supabase = createClient()
@@ -10,6 +25,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const assignmentId = params.id
+    if (!(await canManageAssignment(supabase, user.id, assignmentId))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
     // Get the assignment itself
     const { data: assignment, error: aErr } = await supabase
@@ -73,6 +91,25 @@ export async function PATCH(req: NextRequest) {
 
     const body = await req.json()
     const { submission_id, marks_awarded, teacher_feedback, entry_id, teacher_comment } = body
+
+    // Resolve which assignment the target belongs to and check ownership
+    let targetSubmissionId: string | null = submission_id ?? null
+    if (!targetSubmissionId && entry_id) {
+      const { data: entry } = await supabase
+        .from('sbp_stage_entries').select('submission_id').eq('id', entry_id).single()
+      targetSubmissionId = entry?.submission_id ?? null
+    }
+    if (!targetSubmissionId) return NextResponse.json({ error: 'submission_id or entry_id required' }, { status: 400 })
+    const { data: sub } = await supabase
+      .from('sbp_submissions').select('sbp_assignment_id').eq('id', targetSubmissionId).single()
+    if (!sub || !(await canManageAssignment(supabase, user.id, sub.sbp_assignment_id))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+    if (entry_id && submission_id) {
+      const { data: entry } = await supabase
+        .from('sbp_stage_entries').select('submission_id').eq('id', entry_id).single()
+      if (entry?.submission_id !== submission_id) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
     // Grade the overall submission
     if (submission_id && (marks_awarded !== undefined || teacher_feedback !== undefined)) {

@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server'
+import { sanitizeFilterText } from '@/lib/postgrest'
 import { createClient } from '@/lib/supabase/server'
 
 /**
@@ -41,9 +42,10 @@ export async function GET(req: NextRequest) {
       .limit(limit)
 
     // Apply filters
-    if (query) {
+    const safeQuery = sanitizeFilterText(query ?? '')
+    if (safeQuery) {
       // Use OR for simple but effective search across title and summary
-      dbQuery = dbQuery.or(`title.ilike.%${query}%,ai_summary.ilike.%${query}%`)
+      dbQuery = dbQuery.or(`title.ilike.%${safeQuery}%,ai_summary.ilike.%${safeQuery}%`)
     }
 
     if (docType !== 'all') {

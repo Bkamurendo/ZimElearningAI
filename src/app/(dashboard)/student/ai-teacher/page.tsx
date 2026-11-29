@@ -175,7 +175,7 @@ function Mermaid({ chart }: { chart: string }) {
         mermaid.initialize({
           startOnLoad: false,
           theme: 'neutral',
-          securityLevel: 'loose',
+          securityLevel: 'strict',
           fontFamily: 'Inter, sans-serif',
         })
         const { svg: renderedSvg } = await mermaid.render(id.current, chart)
